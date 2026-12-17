@@ -1,7 +1,7 @@
 const WebSocket = require('ws');
 const {
   telnyxPcmuBase64ToGeminiPcm16Base64,
-  geminiPcm16Base64ToTelnyxPcmuFrames,
+  PcmToPcmuStream,
   pcmuToPcm16,
 } = require('../../utils/telephonyAudioCodec');
 
@@ -659,12 +659,18 @@ class GeminiLiveService {
       const rateMatch = mime.match(/rate=(\d+)/i);
       if (rateMatch) rate = Number(rateMatch[1]) || 24000;
 
-      const frames = geminiPcm16Base64ToTelnyxPcmuFrames(inline.data, rate);
+      if (!this.outAudio) this.outAudio = new PcmToPcmuStream();
+      const frames = this.outAudio.push(inline.data, rate);
       if (this.handlers.onAudioDelta) {
         for (const frame of frames) {
           this.handlers.onAudioDelta(frame);
         }
       }
+    }
+
+    if ((content.turnComplete || content.turn_complete || content.interrupted) && this.outAudio) {
+      const rest = this.outAudio.flush();
+      if (!content.interrupted && this.handlers.onAudioDelta) for (const frame of rest) this.handlers.onAudioDelta(frame);
     }
 
     if ((content.turnComplete || content.turn_complete) && this.handlers.onSpeechStopped) {
