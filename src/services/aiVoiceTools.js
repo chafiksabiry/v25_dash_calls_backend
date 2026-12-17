@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { knowledgeServiceSecret } = require('../utils/knowledgeServiceToken');
 const jwt = require('jsonwebtoken');
 const { Lead } = require('../models/Lead');
 const { Call } = require('../models/Call');
@@ -100,7 +101,7 @@ const KNOWLEDGE_SEARCH_TIMEOUT_MS = 4000;
 
 /** Short-lived token proving the request comes from this backend (the knowledge base checks its scope). */
 function serviceToken() {
-  return jwt.sign({ scope: 'kb-agent-search' }, process.env.JWT_SECRET, { expiresIn: '2m' });
+  return jwt.sign({ scope: 'kb-agent-search' }, knowledgeServiceSecret(), { expiresIn: '2m' });
 }
 
 async function searchKnowledge(query, { gigId, companyId, timeoutMs = KNOWLEDGE_SEARCH_TIMEOUT_MS }) {
@@ -120,7 +121,7 @@ async function searchKnowledge(query, { gigId, companyId, timeoutMs = KNOWLEDGE_
     const payload = await res.json();
     const passages = (payload?.data?.passages || []).map((p) => ({ source: p.title, text: p.content }));
     if (passages.length === 0) {
-      return { ok: true, found: false, note: 'Nothing in the knowledge base about this. Do not answer from memory: offer an advisor callback.' };
+      return { ok: true, found: false, note: "Nothing in the knowledge base about this. Do not state any company-specific figure (price, cover, refund level, deadline): say an advisor will confirm and offer a callback. General explanations of the field remain fine." };
     }
     return { ok: true, found: true, passages, note: 'Answer only from these passages, in one or two short sentences.' };
   } catch (err) {
