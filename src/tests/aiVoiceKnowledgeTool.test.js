@@ -30,11 +30,11 @@ describe('search_knowledge voice tool', () => {
     expect(out).toMatchObject({ ok: true, found: true, passages: [{ source: 'Tarifs', text: 'Prime : 12 € / mois' }] });
   });
 
-  test('tells the agent not to answer from memory when nothing is found', async () => {
+  test('tells the agent not to state company-specific figures when nothing is found', async () => {
     global.fetch = jest.fn(() => respond(200, { data: { found: false, passages: [] } }));
     const out = await executeVoiceTool('search_knowledge', { query: 'x' }, ctx);
     expect(out.found).toBe(false);
-    expect(out.note).toMatch(/Do not answer from memory/);
+    expect(out.note).toMatch(/Do not state any company-specific figure/);
   });
 
   test('degrades to an error result (never throws) when the knowledge base fails or is slow', async () => {

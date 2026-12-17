@@ -59,6 +59,32 @@ function nowIn(timeZone, at = Date.now()) {
  * Consignes d'ACCUEIL de l'entreprise (et non celles de l'appel commercial sortant). Les règles de sécurité passent avant les consignes
  * de l'entreprise. Exigence fondateur : conversation fluide et voix naturelle, sans jamais prétendre être humain.
  */
+/** Profil de l'entreprise venu de la fiche société (orchestrateur) : texte borné, champs absents laissés de côté. */
+function companyProfileOf(p) {
+  if (!p || typeof p !== 'object') return null;
+  const out = {
+    industry: clip(p.industry, 120), overview: clip(p.overview, 1200), mission: clip(p.mission, 600), website: clip(p.website, 200),
+    differentiators: Array.isArray(p.differentiators) ? p.differentiators.map((d) => clip(d, 200)).filter(Boolean).slice(0, 6) : [],
+  };
+  return out.industry || out.overview || out.mission || out.differentiators.length ? out : null;
+}
+
+function companyBlock(s) {
+  const p = companyProfileOf(s.companyProfile);
+  if (!p) return [];
+  const name = s.companyName || "l'entreprise";
+  return [
+    `## L'entreprise : ${name}`,
+    p.industry ? `- Activité : ${p.industry}.` : '',
+    p.overview ? `- Présentation : ${p.overview}` : '',
+    p.mission ? `- Mission : ${p.mission}` : '',
+    p.differentiators.length ? `- Points forts : ${p.differentiators.join(' ; ')}.` : '',
+    p.website ? `- Site internet : ${p.website}` : '',
+    "- Tu connais ce métier : présente l'entreprise et son activité avec aisance, et explique les notions générales du secteur avec tes propres connaissances, simplement, comme un conseiller expérimenté.",
+    '',
+  ];
+}
+
 function buildInboundInstructions(s, { caller = null, now = Date.now() } = {}) {
   const fem = s.voice !== 'male';
   const name = s.companyName || "l'entreprise";
@@ -89,10 +115,13 @@ function buildInboundInstructions(s, { caller = null, now = Date.now() } = {}) {
     `- Langue : ${LANGUAGE_LABEL[primary] || primary}, avec l'accent correspondant.${others.length ? ` Si l'appelant parle ${others.map((l) => LANGUAGE_LABEL[l] || l).join(' ou ')}, bascule dans sa langue.` : ''}`,
     "- Avant d'appeler un outil (recherche, créneaux, réservation, transfert), dis d'abord une très courte phrase naturelle (« Je regarde ça pour vous… », « Un instant, je vérifie. ») PUIS appelle l'outil, pour qu'il n'y ait jamais de silence.",
     '',
+    ...companyBlock(s),
     '## Exactitude',
+    "- Questions générales (ce que fait l'entreprise, à quoi sert un produit, comment fonctionne le secteur, vocabulaire courant) : réponds directement, simplement, sans outil.",
     kb
-      ? "- Pour TOUTE question factuelle (offre, tarif, horaires, délais, conditions), appelle search_knowledge et réponds UNIQUEMENT à partir de ce qu'il renvoie. S'il ne trouve rien, dis-le simplement et propose de faire rappeler l'appelant."
-      : "- Tu n'as pas de base de connaissances : ne réponds à aucune question factuelle ; propose de faire rappeler l'appelant.",
+      ? "- Questions propres à l'offre de l'entreprise (tarifs, garanties, niveaux de remboursement, conditions, délais, horaires, documents) : appelle search_knowledge et réponds à partir de ce qu'il renvoie. S'il ne trouve rien, dis que tu fais vérifier par un conseiller et propose un rappel."
+      : "- Questions propres à l'offre de l'entreprise (tarifs, garanties, conditions, délais, horaires) : tu n'as pas ces informations ; propose qu'un conseiller rappelle l'appelant.",
+    "- Pour engager l'appelant (souscription, devis, conseil sur SA situation personnelle), propose un rappel par un conseiller : tu informes, tu ne conseilles pas un contrat précis.",
     "- Ne promets jamais un prix, un délai, une remise ou une disponibilité absents de la base de connaissances ou des outils.",
     "- Si un outil renvoie une erreur ou un « fallback », ne l'invente pas : excuse-toi brièvement et propose un rappel.",
     '',
@@ -207,6 +236,7 @@ async function createInboundSession(body, { env = process.env, publicWsBase, cre
     maxCallSeconds: Number(body.maxCallSeconds), announcement: { mode: body.announcement.mode === 'twiml' ? 'twiml' : 'engine', text: body.announcement.text },
     callSid: body.callSid, record: body.record === true, timeZone: body.timeZone || 'Europe/Paris',
     learnedAnswers: Array.isArray(body.learnedAnswers) ? body.learnedAnswers.slice(0, 40) : [], learning: body.learning !== false,
+    companyProfile: companyProfileOf(body.companyProfile),
     orchestratorUrl: String(env.COMPORCHESTRATOR_API_URL || body.orchestratorUrl).replace(/\/+$/, ''),
   };
   // Gemini Live : connexion limitée à ~10 min par Google (goAway), session audio à 15 min. Pilote : appel plafonné à 9 min avec Gemini
