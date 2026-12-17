@@ -2,9 +2,18 @@ const WebSocket = require('ws');
 const vertexAIService = require('../services/vertexai.service');
 
 function setupSpeechToTextWebSocket(server) {
-  const wss = new WebSocket.Server({
-    server,
-    path: '/speech-to-text'
+  // noServer : avec `server`, ws répond « 400 Bad Request » sur TOUTE connexion WebSocket d'un autre chemin, y compris
+  // /ai-voice-stream déjà acceptée par l'agent IA (Twilio coupait l'appel : erreur 31924, 17/12/2026). On ne prend que /speech-to-text.
+  const wss = new WebSocket.Server({ noServer: true });
+  server.on('upgrade', (request, socket, head) => {
+    let pathname = '';
+    try {
+      pathname = new URL(request.url, 'http://localhost').pathname || '';
+    } catch {
+      return;
+    }
+    if (pathname !== '/speech-to-text') return;
+    wss.handleUpgrade(request, socket, head, (ws) => wss.emit('connection', ws, request));
   });
 
   wss.on('connection', async (ws) => {
