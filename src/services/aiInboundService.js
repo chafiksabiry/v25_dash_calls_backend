@@ -28,9 +28,14 @@ class SessionError extends Error {
   constructor(status, code, message) { super(message || code); this.status = status; this.code = code; }
 }
 
-/** Drapeau AI_INBOUND_ENABLED et liste blanche AI_INBOUND_COMPANY_IDS (mêmes variables que l'orchestrateur, désactivées par défaut). */
-function inboundAllowed(companyId, env = process.env) {
+/**
+ * Drapeau AI_INBOUND_ENABLED (désactivé par défaut), puis entreprise dans la liste blanche AI_INBOUND_COMPANY_IDS OU abonnée à l'option
+ * agent IA : `access: 'subscription'` est posé par l'orchestrateur, qui a vérifié l'abonnement (formule `ai_agent=true`) et qui seul
+ * signe le jeton de service `ai-inbound` (mise en production du 18/12/2026 : agent IA ouvert aux abonnés de l'option).
+ */
+function inboundAllowed(companyId, env = process.env, access = null) {
   if (!truthy(env.AI_INBOUND_ENABLED)) return false;
+  if (access === 'subscription') return true;
   const ids = String(env.AI_INBOUND_COMPANY_IDS || '').split(/[\s,;]+/).filter(Boolean);
   return ids.includes(String(companyId));
 }
@@ -226,7 +231,7 @@ async function connectWithin(engine, args, ms) {
  */
 async function createInboundSession(body, { env = process.env, publicWsBase, createEngine = defaultCreateEngine, fetchImpl = global.fetch, now = () => Date.now(), timers = { setTimeout, clearTimeout }, learningGenerate } = {}) {
   validateRequest(body);
-  if (!inboundAllowed(body.companyId, env)) throw new SessionError(403, 'ai_inbound_disabled', 'Agent IA entrant non activé pour cette entreprise.');
+  if (!inboundAllowed(body.companyId, env, body.access === 'subscription' ? 'subscription' : null)) throw new SessionError(403, 'ai_inbound_disabled', 'Agent IA entrant non activé pour cette entreprise.');
   const s = {
     callSid: body.callSid, companyId: String(body.companyId), from: String(body.from || ''), to: String(body.to || ''),
     level: body.level === 'total' ? 'total' : 'partial', trigger: String(body.trigger || ''), language: body.language || 'fr-FR',
