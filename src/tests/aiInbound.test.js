@@ -431,3 +431,19 @@ describe('revue : transfert, banc d’écoute, Gemini goAway, latence, OpenAI', 
     expect(require('../services/aiUsageCost').priceTable({}).openai.textOut).toBe(24);
   });
 });
+
+describe('AI_INBOUND_GEMINI_BACKEND', () => {
+  const { engineConfig } = require('../services/aiInboundService');
+  const s = { voice: 'female' };
+  test("l'agent d'accueil suit son propre réglage, pas GEMINI_LIVE_BACKEND", () => {
+    const prev = process.env.GEMINI_LIVE_BACKEND;
+    process.env.GEMINI_LIVE_BACKEND = 'vertex';
+    try {
+      expect(engineConfig('gemini', s, { AI_INBOUND_GEMINI_BACKEND: 'google', AI_INBOUND_GEMINI_MODEL: 'gemini-4-live' })).toMatchObject({ backend: 'google', model: 'gemini-4-live' });
+      expect(engineConfig('gemini', s, {}).backend).toBe('vertex');
+      expect(engineConfig('gemini', s, { AI_INBOUND_GEMINI_BACKEND: 'autre' }).backend).toBe('vertex');
+    } finally {
+      if (prev === undefined) delete process.env.GEMINI_LIVE_BACKEND; else process.env.GEMINI_LIVE_BACKEND = prev;
+    }
+  });
+});
