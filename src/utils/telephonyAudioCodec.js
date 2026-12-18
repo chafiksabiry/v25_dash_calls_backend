@@ -101,7 +101,108 @@ function geminiPcm16Base64ToTelnyxPcmuFrames(base64Pcm, inputRate = 24000) {
   return frames;
 }
 
+/**
+ * Coefficients d'un filtre passe-bas (sinus cardinal fenêtré, fenêtre de Blackman), gain unitaire.
+ * Sans ce filtre, passer de 24 kHz à 8 kHz replie les aigus (4 à 12 kHz) dans la bande téléphonique : voix métallique, peu claire.
+ */
+function lowPassTaps(rate, cutoffHz, count) {
+  const taps = new Float64Array(count);
+  const fc = cutoffHz / rate;
+  const mid = (count - 1) / 2;
+  let sum = 0;
+  for (let i = 0; i < count; i += 1) {
+    const x = i - mid;
+    const sinc = x === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * x) / (Math.PI * x);
+    const w = 0.42 - 0.5 * Math.cos((2 * Math.PI * i) / (count - 1)) + 0.08 * Math.cos((4 * Math.PI * i) / (count - 1));
+    taps[i] = sinc * w;
+    sum += taps[i];
+  }
+  for (let i = 0; i < count; i += 1) taps[i] /= sum;
+  return taps;
+}
+
+const TAPS_CACHE = new Map();
+function tapsFor(rate) {
+  if (!TAPS_CACHE.has(rate)) TAPS_CACHE.set(rate, lowPassTaps(rate, 3400, 63));
+  return TAPS_CACHE.get(rate);
+}
+
+/**
+ * Conversion continue de la voix du moteur (PCM16, 16 ou 24 kHz) vers des trames téléphoniques µ-law 8 kHz de 20 ms.
+ * Garde l'état entre les morceaux reçus (historique du filtre, phase, reste de trame) : pas de clic à chaque morceau.
+ */
+class PcmToPcmuStream {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.rate = 0;
+    this.history = new Float64Array(0);
+    this.phase = 0;
+    this.pending = [];
+  }
+
+  /** @returns {string[]} trames µ-law base64 complètes (160 octets) */
+  push(base64Pcm, inputRate = 24000) {
+    const raw = Buffer.from(base64Pcm, 'base64');
+    const n = Math.floor(raw.length / 2);
+    if (!n) return [];
+    const pcmIn = new Int16Array(raw.buffer, raw.byteOffset, n);
+    const factor = inputRate / 8000;
+    if (!Number.isInteger(factor) || factor < 1) {
+      // Taux inattendu : ancien chemin, sans état.
+      return this.frames(Array.from(resamplePcm16(pcmIn, inputRate, 8000)));
+    }
+    if (this.rate !== inputRate) {
+      this.rate = inputRate;
+      this.history = new Float64Array(0);
+      this.phase = 0;
+    }
+    const taps = factor === 1 ? null : tapsFor(inputRate);
+    const keep = taps ? taps.length - 1 : 0;
+    const buf = new Float64Array(this.history.length + n);
+    buf.set(this.history, 0);
+    for (let i = 0; i < n; i += 1) buf[this.history.length + i] = pcmIn[i];
+    const out = [];
+    if (!taps) {
+      for (let i = 0; i < n; i += 1) out.push(pcmIn[i]);
+    } else {
+      // Sortie centrée sur l'échantillon d'entrée `pos`, qui doit avoir `keep` échantillons avant lui dans buf.
+      let pos = Math.max(this.phase, keep);
+      for (; pos < buf.length; pos += factor) {
+        let acc = 0;
+        for (let k = 0; k < taps.length; k += 1) acc += taps[k] * buf[pos - k];
+        out.push(Math.max(-32768, Math.min(32767, Math.round(acc))));
+      }
+      const start = Math.max(0, buf.length - keep);
+      this.phase = pos - start;
+      this.history = buf.slice(start);
+    }
+    return this.frames(out);
+  }
+
+  frames(samples) {
+    for (const v of samples) this.pending.push(linearToMulaw(v));
+    const FRAME = 160;
+    const frames = [];
+    while (this.pending.length >= FRAME) {
+      frames.push(Buffer.from(this.pending.splice(0, FRAME)).toString('base64'));
+    }
+    return frames;
+  }
+
+  /** Fin de tour du moteur : envoie le reste (trame courte) puis repart à zéro. */
+  flush() {
+    const rest = this.pending.length ? [Buffer.from(this.pending).toString('base64')] : [];
+    this.reset();
+    return rest;
+  }
+}
+
 module.exports = {
+  PcmToPcmuStream,
+  lowPassTaps,
   mulawToLinear,
   linearToMulaw,
   pcmuToPcm16,

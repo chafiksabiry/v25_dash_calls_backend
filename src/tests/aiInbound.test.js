@@ -75,6 +75,10 @@ describe('activation limitée à la recette', () => {
     expect(svc.inboundAllowed(A, { AI_INBOUND_ENABLED: 'true' })).toBe(false);
     expect(svc.inboundAllowed(A, { AI_INBOUND_COMPANY_IDS: A })).toBe(false);
     expect(svc.inboundAllowed(A, ENV)).toBe(true);
+    // Abonné de l'option (décision de l'orchestrateur) : accepté hors liste blanche, jamais si le drapeau est coupé.
+    expect(svc.inboundAllowed(A, { AI_INBOUND_ENABLED: 'true' }, 'subscription')).toBe(true);
+    expect(svc.inboundAllowed(A, {}, 'subscription')).toBe(false);
+    expect(svc.inboundAllowed(A, { AI_INBOUND_ENABLED: 'true' }, 'whitelist')).toBe(false);
     await expect(make({ env: { ...ENV, AI_INBOUND_ENABLED: 'false' } })).rejects.toMatchObject({ status: 403, code: 'ai_inbound_disabled' });
   });
   test('requête invalide (annonce sans mention IA, durée hors bornes) : 400', async () => {
@@ -140,10 +144,21 @@ describe('consignes d’accueil et voix naturelle', () => {
     expect(ins()).toMatch(/français de France.*anglais britannique/s);
   });
   test('pas de promesse hors base ; humain toujours possible (transfert ou rappel)', () => {
-    expect(ins()).toMatch(/UNIQUEMENT à partir de ce qu'il renvoie/);
+    expect(ins()).toMatch(/Questions propres à l'offre.*appelle search_knowledge/s);
+    expect(ins()).toMatch(/tu ne conseilles pas un contrat précis/);
     expect(ins()).toMatch(/Ne promets jamais un prix/);
     expect(ins()).toMatch(/transfer_to_human.*Mme Martin/s);
     expect(ins({ actions: { request: false, transfer: false } })).toMatch(/humanCallback=true/);
+  });
+  test("profil de l'entreprise : l'agent connaît l'activité et parle du secteur sans outil", () => {
+    const withProfile = ins({ companyProfile: { industry: 'Courtier en assurance santé', overview: 'Courtier ORIAS spécialisé en complémentaire santé.', differentiators: ['Conseiller dédié'] } });
+    expect(withProfile).toMatch(/## L'entreprise/);
+    expect(withProfile).toMatch(/Activité : Courtier en assurance santé/);
+    expect(withProfile).toMatch(/Points forts : Conseiller dédié/);
+    expect(withProfile).toMatch(/notions générales du secteur/);
+    expect(ins()).not.toMatch(/## L'entreprise/);
+    expect(ins({ companyProfile: { industry: '', overview: '' } })).not.toMatch(/## L'entreprise/);
+    expect(ins()).toMatch(/Questions générales.*réponds directement/s);
   });
   test('ouverture : annonce IA mot pour mot, voix naturelle', () => {
     expect(svc.openingPrompt(body())).toContain(`« ${ANN} »`);
