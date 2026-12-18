@@ -75,6 +75,10 @@ describe('activation limitée à la recette', () => {
     expect(svc.inboundAllowed(A, { AI_INBOUND_ENABLED: 'true' })).toBe(false);
     expect(svc.inboundAllowed(A, { AI_INBOUND_COMPANY_IDS: A })).toBe(false);
     expect(svc.inboundAllowed(A, ENV)).toBe(true);
+    // Abonné de l'option (décision de l'orchestrateur) : accepté hors liste blanche, jamais si le drapeau est coupé.
+    expect(svc.inboundAllowed(A, { AI_INBOUND_ENABLED: 'true' }, 'subscription')).toBe(true);
+    expect(svc.inboundAllowed(A, {}, 'subscription')).toBe(false);
+    expect(svc.inboundAllowed(A, { AI_INBOUND_ENABLED: 'true' }, 'whitelist')).toBe(false);
     await expect(make({ env: { ...ENV, AI_INBOUND_ENABLED: 'false' } })).rejects.toMatchObject({ status: 403, code: 'ai_inbound_disabled' });
   });
   test('requête invalide (annonce sans mention IA, durée hors bornes) : 400', async () => {
