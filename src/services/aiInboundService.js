@@ -150,7 +150,9 @@ function engineConfig(provider, s, env = process.env) {
       },
     };
   }
-  const backend = resolveLiveBackend();
+  // AI_INBOUND_GEMINI_BACKEND : réglage propre à l'agent d'accueil, sans toucher GEMINI_LIVE_BACKEND (appels IA sortants).
+  const own = String(env.AI_INBOUND_GEMINI_BACKEND || '').toLowerCase().trim();
+  const backend = own === 'google' || own === 'vertex' ? own : resolveLiveBackend();
   return {
     provider, voice, backend, model: env.AI_INBOUND_GEMINI_MODEL || defaultModelForBackend(backend),
     location: env.AI_INBOUND_GEMINI_LOCATION || undefined,
@@ -166,7 +168,7 @@ function engineConfig(provider, s, env = process.env) {
 
 function defaultCreateEngine(cfg) {
   if (cfg.provider === 'openai') return new OpenAIRealtimeService({ voice: cfg.voice, model: cfg.model });
-  return new GeminiLiveService({ voice: cfg.voice, model: cfg.model, ...(cfg.location ? { location: cfg.location } : {}), inputSampleRate: cfg.inputSampleRate });
+  return new GeminiLiveService({ voice: cfg.voice, model: cfg.model, backend: cfg.backend, ...(cfg.location ? { location: cfg.location } : {}), inputSampleRate: cfg.inputSampleRate });
 }
 
 /** Ordre des moteurs : imposé (banc d'écoute) ou principal, puis repli (sauf « none »). */
